@@ -1,6 +1,5 @@
 import type { VaultQueryTableProvider } from 'vaultquery/provider-types';
 import { DEFINITION_LANGUAGE, DEFAULT_CACHE_MAX_AGE_MS, parseDefinition, type WikipediaSearch } from './Definition';
-import { DEFAULT_SETTINGS } from 'places-shared/settings';
 import type { UnitsSystem } from 'places-shared/units';
 import type { WikipediaClient } from './WikipediaClient';
 import { WIKIPEDIA_COMPLETIONS } from './CodeBlockDefinitions';
@@ -8,19 +7,25 @@ import { WIKIPEDIA_COMPLETIONS } from './CodeBlockDefinitions';
 export const PROVIDER_ID = 'places-wikipedia';
 export const TABLE_NAME = 'wiki_places';
 
-export function createWikipediaProvider(client: WikipediaClient, getUnits: () => UnitsSystem = () => DEFAULT_SETTINGS.units): VaultQueryTableProvider {
+export function createWikipediaProvider(client: WikipediaClient, getUnits: () => UnitsSystem): VaultQueryTableProvider<WikipediaSearch> {
   return {
     id: PROVIDER_ID,
     displayName: 'Wikipedia',
     tables: [{
       name: TABLE_NAME,
       description: 'Nearby Wikipedia articles',
-      primaryKey: ['search_id', 'wiki', 'page_id'],
+      primaryKey: ['search_id', 'wiki', 'page_id', 'coordinate_id'],
       defaultStaleAfterMs: DEFAULT_CACHE_MAX_AGE_MS,
       columns: [
         { name: 'search_id', type: 'TEXT', nullable: false, description: "Matches the definition block's id" },
         { name: 'wiki', type: 'TEXT', nullable: false, description: 'Base URL of the Wikipedia edition' },
         { name: 'page_id', type: 'INTEGER', nullable: false, description: 'Unique within one wiki' },
+        { name: 'article_title', type: 'TEXT', nullable: false, description: 'Title of the source Wikipedia article' },
+        { name: 'coordinate_id', type: 'TEXT', nullable: false, description: 'Location identifier within the article' },
+        { name: 'coordinate_kind', type: 'TEXT', nullable: false, description: 'Primary subject or secondary location mentioned in the article' },
+        { name: 'coordinate_name', type: 'TEXT', nullable: true, description: 'Name supplied for the coordinate' },
+        { name: 'dimension_m', type: 'REAL', nullable: true, description: 'Approximate feature size in meters' },
+        { name: 'search_rank', type: 'INTEGER', nullable: false, description: 'Position in the Wikipedia search results, starting at 1' },
         { name: 'title', type: 'TEXT', nullable: false, description: 'Marker label' },
         { name: 'location', type: 'TEXT', nullable: false, description: 'Latitude, longitude for Places' },
         { name: 'url', type: 'TEXT', nullable: false },
@@ -36,17 +41,19 @@ export function createWikipediaProvider(client: WikipediaClient, getUnits: () =>
       ],
     }],
     definitionBlock: {
+      noteParameters: true,
       language: DEFINITION_LANGUAGE,
-      parse(source) {
-        const search = parseDefinition(source, getUnits());
+      async parse(source, context) {
+        const resolve = context.resolveNoteText;
+        const search = await parseDefinition(source, getUnits(), resolve && (text => resolve(text)));
 
         return { id: search.id, displayName: search.id, requestedTables: [TABLE_NAME], request: { ...search } };
       },
       completions: WIKIPEDIA_COMPLETIONS,
     },
     async refresh({ definitionId, request, signal }) {
-      if (!request || request.id !== definitionId) throw new Error('Missing Wikipedia search definition.');
-      const result = await client.search(request as unknown as WikipediaSearch, signal);
+      if (request.id !== definitionId) throw new Error('Missing Wikipedia search definition.');
+      const result = await client.search(request, signal);
 
       return {
         tables: {

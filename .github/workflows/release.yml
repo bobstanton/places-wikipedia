@@ -67,6 +67,7 @@ jobs:
         run: |
           test -f main.js
           test -f manifest.json
+          test -f styles.css
 
       - name: Attest release assets
         uses: actions/attest@v4
@@ -74,6 +75,7 @@ jobs:
           subject-path: |
             main.js
             manifest.json
+            styles.css
 
       - name: Generate release notes
         run: git log -1 --pretty=%B > release-notes.md
@@ -85,6 +87,7 @@ jobs:
           files: |
             main.js
             manifest.json
+            styles.css
           draft: false
           prerelease: false
         env:

@@ -1,10 +1,12 @@
+import { createWikipediaOverlayHelp } from './WikipediaOverlayHelp';
 import { type App, Plugin, requestUrl } from 'obsidian';
 import { registerVaultQueryTableProviders } from 'vaultquery/api';
 import { registerPlaceExtensionLifecycle, PLACES_EXTENSION_API_VERSION, type IPlacePluginExtension, type IPlacePluginExtensionExports } from "places-shared/obsidian/services";
-import type { IPlacesHostServices } from "places-shared/obsidian/services";
+import { readKnapTemplateFile, type IPlacesHostServices } from "places-shared/obsidian/services";
 import { WikipediaClient } from './WikipediaClient';
 import { createWikipediaProvider } from './WikipediaProvider';
 import { createWikipediaPopupRenderer } from './WikipediaPopup';
+import { createWikipediaOverlayPreset } from './WikipediaOverlay';
 import { WIKIPEDIA_BLOCK, WIKIPEDIA_HIGHLIGHTS } from './CodeBlockDefinitions';
 import { WikipediaNotes } from './WikipediaNotes';
 import { DEFAULT_SETTINGS, type IPlacesExtensionHostSettings, type IPlaceExtensionSettings } from 'places-shared/settings';
@@ -15,6 +17,7 @@ export default class PlacesWikipediaPlugin extends Plugin implements IPlacePlugi
   private units: UnitsSystem = DEFAULT_SETTINGS.units;
   private host?: IPlacesHostServices;
   private notes?: WikipediaNotes;
+  private client?: WikipediaClient;
 
   getPlaceExports(_app?: App, _settings?: IPlaceExtensionSettings, hostSettings?: IPlacesExtensionHostSettings, host?: IPlacesHostServices): IPlacePluginExtensionExports {
     if (hostSettings) this.units = hostSettings.units;
@@ -23,14 +26,15 @@ export default class PlacesWikipediaPlugin extends Plugin implements IPlacePlugi
 
     return {
       apiVersion: PLACES_EXTENSION_API_VERSION,
-      popupRenderers: [createWikipediaPopupRenderer(this.notes)],
+      popupRenderers: [createWikipediaPopupRenderer({ notes: this.notes, client: this.getClient(), getUnits: () => this.units, readTemplate: (reference, sourcePath) => readKnapTemplateFile(this.app, reference, sourcePath) })],
+      ...createWikipediaOverlayHelp(createWikipediaOverlayPreset(this.getClient())),
       codeBlockDefinitions: [WIKIPEDIA_BLOCK],
       highlightConfigs: WIKIPEDIA_HIGHLIGHTS,
     };
   }
 
-  onload(): void {
-    const client = new WikipediaClient(async url => {
+  private getClient(): WikipediaClient {
+    return this.client ??= new WikipediaClient(async url => {
       const response = await requestUrl({
         url,
         headers: {
@@ -44,8 +48,12 @@ export default class PlacesWikipediaPlugin extends Plugin implements IPlacePlugi
 
       return { status: response.status, headers: response.headers, json };
     });
+  }
 
-    this.register(() => client.dispose());
+  override onload(): void {
+    const client = this.getClient();
+
+    this.register(() => { client.dispose(); this.client = undefined; });
     registerPlaceExtensionLifecycle(this);
 
     const registration = registerVaultQueryTableProviders(this.app, {

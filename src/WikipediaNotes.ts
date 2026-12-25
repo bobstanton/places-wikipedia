@@ -1,6 +1,7 @@
 import type { App, TFile } from 'obsidian';
 import type { PlaceNoteHost } from 'places-shared/map';
-import { httpsUrl } from './WikipediaClient';
+import { LANGUAGE_CODE_PATTERN } from './Definition';
+import { articleIdentity, httpsUrl } from './WikipediaClient';
 
 export interface WikipediaNoteArticle {
   title: string;
@@ -10,6 +11,7 @@ export interface WikipediaNoteArticle {
   description?: string;
   wiki?: string;
   pageId?: number;
+  coordinateId?: string;
 }
 
 // Only this plugin interprets article URLs. The host receives an ordinary
@@ -22,13 +24,14 @@ export class WikipediaNotes {
   get available(): boolean { return this.getHost() !== undefined; }
 
   findExisting(article: WikipediaNoteArticle): TFile | undefined {
+    const sourceId = coordinateSourceId(article);
     const keys = new Set<string>();
     const key = articleUrlKey(article.url);
 
     if (key) keys.add(key);
 
-    if (article.wiki && Number.isInteger(article.pageId) && article.pageId! > 0) {
-      const idKey = articleUrlKey(`${article.wiki}/?curid=${article.pageId}`);
+    if (article.wiki && article.pageId !== undefined && Number.isInteger(article.pageId) && article.pageId > 0) {
+      const idKey = articleUrlKey(articleIdentity(article.wiki, article.pageId));
 
       if (idKey) keys.add(idKey);
     }
@@ -37,6 +40,8 @@ export class WikipediaNotes {
       const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
 
       if (!frontmatter) continue;
+      if (sourceId && frontmatter['Source ID'] === sourceId) return file;
+      if (sourceId || (typeof frontmatter['Source ID'] === 'string' && frontmatter['Source ID'].startsWith('wikipedia-coordinate:'))) continue;
 
       for (const [name, value] of Object.entries(frontmatter)) {
         if (!['website', 'wikipedia'].includes(name.toLowerCase())) continue;
@@ -57,19 +62,19 @@ export class WikipediaNotes {
     const key = articleUrlKey(article.url);
 
     if (!key) throw new Error('A valid Wikipedia article URL is required.');
-    const pending = this.pending.get(key);
+    const noteKey = coordinateSourceId(article) ?? key;
+    const pending = this.pending.get(noteKey);
 
     if (pending) return pending;
     const operation = this.perform(article, sourcePath, includeSummary);
 
-    this.pending.set(key, operation);
+    this.pending.set(noteKey, operation);
 
     try {
- await operation; 
-}
-    finally {
- if (this.pending.get(key) === operation) this.pending.delete(key); 
-}
+      await operation;
+    } finally {
+      if (this.pending.get(noteKey) === operation) this.pending.delete(noteKey);
+    }
   }
 
   private async perform(article: WikipediaNoteArticle, sourcePath: string | undefined, includeSummary: boolean): Promise<void> {
@@ -89,15 +94,18 @@ export class WikipediaNotes {
 
     await host.createNote({
       kind: 'place', name: article.title, lat: article.latitude, lng: article.longitude,
-      website: article.url, sourcePath,
-      // Escape article text so it cannot introduce Markdown fences or links.
-      body: summary ? `## Summary\n\n${escapeMarkdownText(summary)}\n\n[Source: Wikipedia](<${article.url}>)` : undefined,
+      website: article.url, sourcePath, sourceId: coordinateSourceId(article),
+      summary: summary || undefined, source: 'Wikipedia',
     });
   }
 }
 
-function escapeMarkdownText(text: string): string {
-  return text.replace(/\\/g, '\\\\').replace(/([`*_{}[\]<>!#|])/g, '\\$1');
+function coordinateSourceId(article: WikipediaNoteArticle): string | undefined {
+  if (!article.coordinateId) return undefined;
+  const identity = article.wiki && article.pageId ? articleIdentity(article.wiki, article.pageId) : article.url;
+  const key = articleUrlKey(identity) ?? articleUrlKey(article.url);
+
+  return key ? `wikipedia-coordinate:${key}:${article.coordinateId}` : undefined;
 }
 
 export function articleUrlKey(value: string): string | undefined {
@@ -107,7 +115,7 @@ export function articleUrlKey(value: string): string | undefined {
   const url = new URL(safe);
   const host = url.hostname.toLowerCase().replace(/\.m\.wikipedia\.org$/, '.wikipedia.org');
 
-  if (!/^[a-z][a-z0-9-]{0,30}\.wikipedia\.org$/.test(host)) return;
+  if (!new RegExp(`^${LANGUAGE_CODE_PATTERN}\\.wikipedia\\.org$`).test(host)) return;
   const id = url.searchParams.get('curid');
 
   if (id && /^\d+$/.test(id)) return `${host}/?curid=${Number(id)}`;
