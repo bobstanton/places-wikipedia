@@ -2,14 +2,16 @@
 
 Find nearby Wikipedia articles on a map or query article locations with [VaultQuery](https://community.obsidian.md/plugins/vaultquery).
 
-This is not a stand-alone plugin, to use, install along side [Places](https://community.obsidian.md/plugins/places). Refer to the [sandbox](https://sandbox.obsidian.stanton.dev/places/) for examples.
+This is not a stand-alone plugin, to use, install along side [Places](https://community.obsidian.md/plugins/places).
+
+See the [sandbox](https://sandbox.places.md/) for interactive examples, configuration options, and usage details.
 
 
 Query directly from a map:
 
 ```places
 overlays:
-  - preset: wikipedia
+  - preset: articles-wikipedia
     parameters:
       language: en
       limit: 100

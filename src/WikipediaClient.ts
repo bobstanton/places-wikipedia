@@ -183,27 +183,22 @@ export class WikipediaClient {
       area.gsradius = String(Math.round(search.radius ?? 10000));
     }
 
-    const nearby = await this.query(wiki, {
+    const articles: WikipediaArticle[] = [];
+    const byPage = new Map<number, WikipediaArticle[]>();
+    await this.pages(wiki, {
       list: 'geosearch', ...area, gslimit: String(search.limit), gssort: search.sort ?? 'distance',
       gsprimary: search.coordinateMode ?? 'primary', gsnamespace: '0', gsglobe: 'earth',
       gsprop: 'type|country|region|name|dim',
       ...(search.maxFeatureSize === undefined ? {} : { gsmaxdim: String(search.maxFeatureSize) }),
-    }, signal);
-    const query = isRecord(nearby.query) ? nearby.query : {};
-
-    if (!Array.isArray(query.geosearch)) throw new Error('Wikipedia returned no geosearch result array.');
-    const articles: WikipediaArticle[] = [];
-    const byPage = new Map<number, WikipediaArticle[]>();
-
-    for (const [index, value] of query.geosearch.entries()) {
-      const article = parseArticle(value, wiki, index + 1);
+    }, signal, value => {
+      const article = parseArticle(value, wiki, articles.length + 1);
       const locations = byPage.get(article.page_id) ?? [];
 
-      if (locations.some(row => row.coordinate_id === article.coordinate_id)) continue;
+      if (locations.some(row => row.coordinate_id === article.coordinate_id)) return;
       locations.push(article);
       byPage.set(article.page_id, locations);
       articles.push(article);
-    }
+    }, search.limit);
 
     const withSummary = search.fetchSummary !== false;
     const withImages = search.fetchImages !== false;
@@ -238,7 +233,7 @@ export class WikipediaClient {
     return { articles, asOf, expiresAt: providerExpiresAt(search.cachePolicy, asOf, DEFAULT_CACHE_MAX_AGE_MS) };
   }
 
-  private async pages(wiki: string, parameters: Record<string, string>, signal: AbortSignal, visit: (page: Record<string, unknown>) => void): Promise<void> {
+  private async pages(wiki: string, parameters: Record<string, string>, signal: AbortSignal, visit: (page: Record<string, unknown>) => void, remaining = Infinity): Promise<void> {
     const seen = new Set<string>();
     let continuation: Record<string, string> = {};
 
@@ -246,11 +241,13 @@ export class WikipediaClient {
       const result = await this.query(wiki, { ...parameters, ...continuation }, signal);
       const details = isRecord(result.query) ? result.query : {};
 
-      if (!Array.isArray(details.pages)) throw new Error('Wikipedia returned no article details array.');
+      const rows = parameters.list === 'geosearch' ? details.geosearch : details.pages;
+      if (!Array.isArray(rows)) throw new Error(parameters.list === 'geosearch' ? 'Wikipedia returned no geosearch result array.' : 'Wikipedia returned no article details array.');
 
-      for (const page of details.pages) {
+      for (const page of rows) {
         if (!isRecord(page)) throw new Error('Wikipedia returned invalid article details.');
         visit(page);
+        if (--remaining <= 0) return;
       }
 
       continuation = {};

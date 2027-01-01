@@ -8,7 +8,7 @@ import type { WikipediaSearch } from './Definition';
 import { LANGUAGES, POPUP_RENDERER_ID, SEARCH_VALUE_DETAILS } from './CodeBlockDefinitions';
 import { articleIdentity, type WikipediaArticle, type WikipediaClient } from './WikipediaClient';
 
-export const OVERLAY_PRESET_ID = 'wikipedia';
+export const OVERLAY_PRESET_ID = 'articles-wikipedia';
 
 type Box = NonNullable<WikipediaSearch['bounds']>;
 
